@@ -8,8 +8,6 @@ under chosen directories are opened for reading, by which tests, and lists the r
 "Unobserved" **never** means "safe to delete". The plugin never deletes anything and never changes
 the outcome of a run.
 
-Status: pre-release.
-
 ## Install
 
     pip install pytest-file-coverage
