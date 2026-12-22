@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pytest-file-coverage"
-version = "0.1.0"
+version = "0.1.1"
 description = "Observe which test-data files are opened during pytest runs."
 readme = "README.md"
 requires-python = ">=3.11"

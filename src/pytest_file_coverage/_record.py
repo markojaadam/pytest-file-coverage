@@ -42,13 +42,17 @@ def _is_read(mode: object, flags: object) -> bool:
 
 
 def _hook(event: str, args: tuple[object, ...]) -> None:
-    if event != "open" or not _active or getattr(_local, "busy", False):
+    # Python 3.12+ on Windows copies in shutil.copy2/copytree without opening the source.
+    if event not in ("open", "_winapi.CopyFile2") or not _active or getattr(_local, "busy", False):
         return
     _local.busy = True
     try:
-        path, mode, flags = args
-        if isinstance(path, int) or not _is_read(mode, flags):
-            return
+        if event == "open":
+            path, mode, flags = args
+            if isinstance(path, int) or not _is_read(mode, flags):
+                return
+        else:
+            path = args[0]
         name = os.fsdecode(path)  # type: ignore[arg-type]
         absolute = os.path.abspath(name)
         real = os.path.realpath(name)

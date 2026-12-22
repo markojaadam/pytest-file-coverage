@@ -219,3 +219,69 @@ def test_readme_quickstart(pytester: pytest.Pytester) -> None:
     for line in output.splitlines():
         assert line in result.stdout.lines
     assert json.loads((pytester.path / "file-coverage.json").read_text())["total_files"] == 2
+
+
+@pytest.mark.parametrize("extra", [(), ("-n", "2")])
+def test_collection_error_with_continue_is_incomplete(
+    pytester: pytest.Pytester, data: Data, cover: Cover, extra: tuple[str, ...]
+) -> None:
+    data("a.txt")
+    pytester.makepyfile(test_ok="def test_a(): pass", test_broken="import does_not_exist")
+    _, report = cover("--continue-on-collection-errors", *extra)
+    assert report["incomplete"] is True
+
+
+def test_pytest_exit_is_incomplete(pytester: pytest.Pytester, data: Data, cover: Cover) -> None:
+    data("a.txt")
+    pytester.makepyfile(
+        """
+        import pytest
+
+        def test_a():
+            pytest.exit("stop", returncode=0)
+
+        def test_b():
+            open("data/a.txt").close()
+        """
+    )
+    result, report = cover()
+    assert result.ret == pytest.ExitCode.OK
+    assert report["incomplete"] is True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges")
+def test_dotdot_after_symlinked_directory(
+    pytester: pytest.Pytester, data: Data, cover: Cover
+) -> None:
+    data("x.txt", "other/x.txt", "other/sub/y.txt")
+    (pytester.path / "data" / "link").symlink_to(pytester.path / "data" / "other" / "sub")
+    pytester.makepyfile("def test_a(): open('data/link/../x.txt').close()")
+    _, report = cover()
+    assert list(report["observed"]) == ["data/other/x.txt"]
+
+
+def test_hard_link_outside_root_counts(pytester: pytest.Pytester, data: Data, cover: Cover) -> None:
+    data("a.txt")
+    os.link(pytester.path / "data" / "a.txt", pytester.path / "linked")
+    pytester.makepyfile("def test_a(): open('linked').close()")
+    _, report = cover()
+    assert report["unobserved"] == []
+
+
+def test_copied_files_are_observed(pytester: pytest.Pytester, data: Data, cover: Cover) -> None:
+    data("a.txt", "sub/b.txt")
+    pytester.makepyfile(
+        "import shutil\ndef test_a(tmp_path): shutil.copytree('data', tmp_path / 'c')"
+    )
+    _, report = cover()
+    assert report["unobserved"] == []
+
+
+def test_windows_copy_event_counts_the_source(tmp_path: Path) -> None:
+    source, target = str(tmp_path / "source"), str(tmp_path / "target")
+    recorder = _record.start()
+    try:
+        _record._hook("_winapi.CopyFile2", (source, target, 0))
+    finally:
+        _record.stop(recorder)
+    assert [absolute for absolute, _ in recorder.seen] == [source]

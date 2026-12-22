@@ -21,9 +21,22 @@ def _relative(path: str, rootdir: str) -> str:
     return text(os.path.relpath(path, rootdir).replace(os.sep, "/"))
 
 
-def _walk(roots: Iterable[str], skip: str | None) -> tuple[dict[str, tuple[str, str]], bool]:
-    """Return ``{absolute: (absolute, resolved)}`` and whether a directory was unreadable."""
-    files: dict[str, tuple[str, str]] = {}
+_Identity = tuple[int, int]  # (device, inode)
+
+
+def _identity(path: str) -> _Identity | None:
+    try:
+        status = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return status.st_dev, status.st_ino
+
+
+def _walk(
+    roots: Iterable[str], skip: str | None
+) -> tuple[dict[str, tuple[str, str, _Identity]], bool]:
+    """Return ``{absolute: (absolute, resolved, identity)}`` and whether anything was unreadable."""
+    files: dict[str, tuple[str, str, _Identity]] = {}
     errors: list[OSError] = []
     for root in roots:
         real_root = os.path.realpath(root)
@@ -34,16 +47,16 @@ def _walk(roots: Iterable[str], skip: str | None) -> tuple[dict[str, tuple[str, 
                     continue
                 path = os.path.join(directory, name)
                 try:
-                    mode = os.lstat(path).st_mode
+                    status = os.lstat(path)
                 except OSError as error:
                     errors.append(error)
                     continue
-                if not stat.S_ISREG(mode):
+                if not stat.S_ISREG(status.st_mode):
                     continue
                 real = os.path.join(real_root, os.path.relpath(path, root))
                 if skip is not None and os.path.normcase(real) == skip:
                     continue
-                files[path] = (path, real)
+                files[path] = (path, real, (status.st_dev, status.st_ino))
                 if len(files) > MAX_FILES:
                     raise LimitExceeded(f"more than {MAX_FILES} files under the roots")
     return files, bool(errors)
@@ -64,13 +77,18 @@ def build_report(
     roots = sorted(set(roots))
     skip_key = None if skip is None else os.path.normcase(os.path.realpath(skip))
     files, unreadable = _walk(roots, skip_key)
-    by_absolute = {os.path.normcase(a): a for a, _ in files.values()}
-    by_real = {os.path.normcase(r): a for a, r in files.values()}
+    by_absolute = {os.path.normcase(a): a for a, _, _ in files.values()}
+    by_real = {os.path.normcase(r): a for a, r, _ in files.values()}
+    # Finds hard links and other spellings on case-insensitive filesystems. Inode 0 means unknown.
+    by_identity = {key: a for a, _, key in files.values() if key[1]}
 
     nodeids: dict[str, set[str]] = {}
     for (absolute, real), ids in seen.items():
-        absolute, real = os.path.normcase(absolute), os.path.normcase(real)
-        match = by_absolute.get(absolute) or by_real.get(real) or by_absolute.get(real)
+        key, real_key = os.path.normcase(absolute), os.path.normcase(real)
+        # Resolved first: the absolute form is wrong for "symlinked_dir/../name".
+        match = by_real.get(real_key) or by_absolute.get(real_key) or by_absolute.get(key)
+        if match is None and (identity := _identity(real)) is not None:
+            match = by_identity.get(identity)
         if match is not None:
             nodeids.setdefault(_relative(match, rootdir), set()).update(ids)
 

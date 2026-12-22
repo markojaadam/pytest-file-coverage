@@ -43,6 +43,15 @@ class _Session:
         finally:
             self.recorder.nodeid = previous
 
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        # With --continue-on-collection-errors the run goes on without these tests.
+        if report.failed:
+            self.incomplete = True
+
+    def pytest_keyboard_interrupt(self) -> None:
+        # Also called for pytest.exit(), which may set a successful exit status.
+        self.incomplete = True
+
     @pytest.hookimpl(optionalhook=True)
     def pytest_configure_node(self, node: Any) -> None:
         self.pending_workers.add(node.gateway.id)

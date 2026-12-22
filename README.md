@@ -63,7 +63,7 @@ The terminal summary shows the counts and up to 20 unobserved paths.
 | `total_files` | Regular files under the roots at session end (the denominator: `observed` plus `unobserved`). |
 | `observed` | Object keyed by path. `tests`: sorted node ids, at most 50. `test_count`: number of distinct entries before that bound, so `test_count > len(tests)` means the list was cut. |
 | `unobserved` | Sorted paths for which no read was seen. |
-| `incomplete` | `true` if a worker crashed or did not report, the run stopped early (`-x`, `--maxfail`, interrupt, collection error, internal error), or part of a root could not be listed. |
+| `incomplete` | `true` if a worker crashed or did not report, the run stopped early (`-x`, `--maxfail`, interrupt, `pytest.exit`, collection error, internal error), or part of a root could not be listed. |
 
 The node id `<session>` stands for reads outside any test (module level, conftest, collection). It
 is one entry in `tests` and counts once in `test_count`.
@@ -75,7 +75,10 @@ separate `test_counts` mapping.
 
 A [`sys.addaudithook`](https://docs.python.org/3/library/sys.html#sys.addaudithook) hook watches the
 `open` event. An open counts when its mode contains `r` or `+`, or, for `os.open`, when the flags are
-not write-only. Opened paths are matched by absolute path, then by resolved path. A read is
+not write-only. The source of a native Windows file copy (`shutil.copy2` and `copytree` on Python
+3.12+) counts too. Opened paths are matched by resolved path, then by absolute path, then by file
+identity (device and inode), so hard links and other spellings on case-insensitive filesystems
+count. A read is
 attributed to the test whose setup, call or teardown is running.
 
 The inventory skips `__pycache__` directories and `*.pyc` files, does not follow or list symlinks
@@ -85,13 +88,16 @@ With pytest-xdist, each worker sends its observations to the controller, which m
 
 ## Limitations
 
-- This is not OS-level coverage. Reads by subprocesses and by native extensions are invisible, as
-  are `stat`, `exists` and directory listing.
+- This is not OS-level coverage. Reads by subprocesses and by native extensions (including SQLite
+  databases opened with `sqlite3.connect`) are invisible, as are `stat`, `exists` and directory
+  listing.
 - "Unobserved" never means "safe to delete". The plugin never deletes and never fails a run.
 - Reads that happen before the plugin starts are missed: those made while Python starts, while
   pytest and other plugins are imported, or by plugins that run before this one. A plugin enabled
   from a conftest (`-p` not on the command line, no installed entry point) starts later still.
-- Deselected, skipped or never-run tests read nothing, so results describe only the run you made.
+  Reads after the session finishes (terminal summary, unconfigure, `atexit`) are missed as well.
+- Deselected, skipped or never-run tests read nothing, and a failing test may stop before its reads,
+  so results describe only the run you made. `--collect-only` and `--setup-plan` run no tests.
 - Fixtures shared between tests (module or session scope) and in-process caches read a file once, so
   it is attributed to whichever test triggered the read. With xdist that can differ between runs and
   from a serial run, because every worker has its own fixtures and caches.
@@ -109,8 +115,10 @@ With pytest-xdist, each worker sends its observations to the controller, which m
 - At most 100 000 files under the roots. Beyond that an error is shown, no report is written (an
   older report at the same path is left as it was) and the exit code is unchanged.
 - At most 50 node ids are listed per file.
-- While enabled, every read open in the process costs a path resolution, and memory grows with the
-  number of distinct (file, test) pairs, including files outside the roots.
+- While enabled, the audit hook is called for every audit event of the process (not only `open`),
+  every read open costs a path resolution, which makes opening a small file several times slower,
+  and memory grows with the number of distinct (file, test) pairs, including files outside the
+  roots.
 
 ## Alternatives
 
