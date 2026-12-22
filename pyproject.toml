@@ -15,11 +15,16 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3 :: Only",
     "Typing :: Typed",
+    "Framework :: Pytest",
 ]
-dependencies = []
+dependencies = ["pytest>=8"]
+keywords = ["pytest", "test-data", "unused-files", "audit-hook"]
+
+[project.entry-points.pytest11]
+file_coverage = "pytest_file_coverage.plugin"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+dev = ["pytest>=8", "pytest-xdist", "ruff>=0.8", "mypy>=1.13"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/src", "/tests", "/README.md", "/CHANGELOG.md", "/LICENSE"]
