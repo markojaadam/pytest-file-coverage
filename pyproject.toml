@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pytest-file-coverage"
-version = "0.1.1"
+version = "0.1.2"
 description = "Observe which test-data files are opened during pytest runs."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,6 +19,11 @@ classifiers = [
 ]
 dependencies = ["pytest>=8"]
 keywords = ["pytest", "test-data", "unused-files", "audit-hook"]
+
+[project.urls]
+Repository = "https://github.com/markojaadam/pytest-file-coverage"
+Issues = "https://github.com/markojaadam/pytest-file-coverage/issues"
+Changelog = "https://github.com/markojaadam/pytest-file-coverage/blob/main/CHANGELOG.md"
 
 [project.entry-points.pytest11]
 file_coverage = "pytest_file_coverage.plugin"
